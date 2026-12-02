@@ -51,6 +51,7 @@ nav:
   - Part II. Reviewing results:
       - 4. Read the scorecard: scorecards.md
       - 5. Use the check in merge policy: merge-policy.md
+      - Compare prompt revisions in GitHub: prompt-comparison.md
   - Part III. Operating the app:
       - 6. Configure models and test data: configuration.md
       - 7. Run locally or self-host: operations.md

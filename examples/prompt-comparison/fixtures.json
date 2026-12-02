@@ -1,0 +1,14 @@
+{
+  "return-window": {
+    "baseline": "You can return eligible items within 30 days of delivery.",
+    "candidate": "You can return eligible items within 60 days of delivery."
+  },
+  "order-lookup": {
+    "baseline": "Please share your order number so I can look up your order.",
+    "candidate": "Please share your order number so I can check its status."
+  },
+  "damaged-package": {
+    "baseline": "I can escalate the damaged package to a specialist.",
+    "candidate": "I will refer the damaged package to a specialist."
+  }
+}

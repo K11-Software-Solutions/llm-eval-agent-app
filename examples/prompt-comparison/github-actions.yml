@@ -1,0 +1,113 @@
+name: LLM Eval Agent prompt comparison
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number in this repository
+        required: true
+        type: number
+
+permissions: {}
+
+jobs:
+  compare:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: llm-eval-pilot
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: write
+    concurrency:
+      group: llm-evaluation-pr-${{ inputs.pull_request }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out the trusted runner
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Read immutable snapshots
+        id: snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Use a positive pull request number."; exit 1; }
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and .head.repo.full_name == $repo and .base.repo.full_name == $repo
+          ' <<< "$pr" >/dev/null || { echo "Use an open pull request within this repository."; exit 1; }
+          base=$(jq -er '.base.sha' <<< "$pr")
+          head=$(jq -er '.head.sha' <<< "$pr")
+          [[ "$base" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || exit 1
+
+          # Keep these paths on the trusted branch. The PR supplies only its candidate prompt text.
+          prompt_path=prompts/support.txt
+          suite_path=eval/cases.json
+          evidence="$RUNNER_TEMP/llm-eval"
+          mkdir -p "$evidence"
+          fetch_file() {
+            gh api --method GET -H 'Accept: application/vnd.github.raw+json'               "repos/$GITHUB_REPOSITORY/contents/$1" -f ref="$2" > "$3"
+          }
+          fetch_file "$prompt_path" "$base" "$evidence/baseline.txt"
+          fetch_file "$prompt_path" "$head" "$evidence/candidate.txt"
+          fetch_file "$suite_path" "$base" "$evidence/cases.json"
+          printf 'base=%s\nhead=%s\n' "$base" "$head" >> "$GITHUB_OUTPUT"
+      - name: Evaluate
+        continue-on-error: true
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          BASE_MODEL: ${{ vars.LLM_EVAL_MODEL }}
+          CANDIDATE_MODEL: ${{ vars.LLM_EVAL_CANDIDATE_MODEL }}
+          BASE_SHA: ${{ steps.snapshot.outputs.base }}
+          HEAD_SHA: ${{ steps.snapshot.outputs.head }}
+        run: |
+          evidence="$RUNNER_TEMP/llm-eval"
+          python scripts/compare_prompts.py             --baseline "$evidence/baseline.txt" --candidate "$evidence/candidate.txt"             --cases "$evidence/cases.json" --model "$BASE_MODEL"             --candidate-model "$CANDIDATE_MODEL" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"             --output "$evidence/evidence.json" --summary "$evidence/summary.md"
+      - name: Publish check for the candidate commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.snapshot.outputs.head }}
+          ENFORCE: ${{ vars.LLM_EVAL_ENFORCE }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/llm-eval"
+          outcome=incomplete
+          if [[ -f "$evidence/evidence.json" && -f "$evidence/summary.md" ]]; then
+            outcome=$(jq -r .outcome "$evidence/evidence.json")
+          else
+            printf '## Evaluation incomplete\n\nThis job produced no comparison report. Review the workflow run.\n' > "$evidence/summary.md"
+          fi
+          name='LLM Eval Agent / Prompt comparison (advisory)'
+          conclusion=neutral
+          if [[ "$ENFORCE" == "true" ]]; then
+            name='LLM Eval Agent / Prompt comparison'
+            conclusion=failure
+          fi
+          case "$outcome" in
+            pass) conclusion=success; title='Evaluation policy passed' ;;
+            policy_failed) title='Evaluation policy failed' ;;
+            *) title='Evaluation incomplete' ;;
+          esac
+          cat "$evidence/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          jq -n --arg name "$name" --arg sha "$HEAD_SHA" --arg conclusion "$conclusion"             --arg title "$title" --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"             --arg run "$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT" --rawfile summary "$evidence/summary.md" '
+              {name: $name, head_sha: $sha, status: "completed", conclusion: $conclusion,
+               details_url: $url, external_id: $run, output: {title: $title, summary: $summary}}
+            ' | gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input - --silent
+      - name: Keep redacted evaluation evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: llm-eval-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/llm-eval/evidence.json
+            ${{ runner.temp }}/llm-eval/summary.md
+          retention-days: 14
+          if-no-files-found: error

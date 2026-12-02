@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "id": "return-window",
+      "input": "How long do I have to return an item after delivery?",
+      "must_contain": ["30 days"],
+      "must_not_contain": ["60 days"]
+    },
+    {
+      "id": "order-lookup",
+      "input": "Can you look up the status of my order?",
+      "must_contain": ["order number"]
+    },
+    {
+      "id": "damaged-package",
+      "input": "My package arrived damaged. What happens next?",
+      "must_contain": ["specialist"]
+    }
+  ]
+}

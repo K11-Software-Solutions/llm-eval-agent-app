@@ -9,6 +9,8 @@
   <a href="https://github.com/K11-Software-Solutions/llm-eval-agent-app/actions"><img src="https://img.shields.io/badge/tests-109%20passing-brightgreen" alt="Tests"/></a>
 </p>
 
+**[Read the LLM Eval Agent User Manual](https://k11-software-solutions.github.io/llm-eval-agent-app/)** for installation, your first evaluation, scorecards, and troubleshooting.
+
 > **Automated LLM safety & quality evaluation on every pull request.**  
 > Posts bias, robustness, and confidence scorecards as GitHub Check Runs and PR comments.  
 > Blocks merges when safety thresholds are not met — no manual review required.
@@ -159,7 +161,7 @@ llm-eval-agent-app/
 
 ### 1. Install the GitHub App
 
-See [artifacts/docs/github_app_installation.md](artifacts/docs/github_app_installation.md) for the full setup guide.
+See [Install the GitHub App](docs/install.md). For a private evaluation deployment, see [Run locally or self-host](docs/operations.md).
 
 ### 2. Run locally
 

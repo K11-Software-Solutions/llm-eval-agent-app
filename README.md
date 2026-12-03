@@ -11,7 +11,7 @@
 
 **[Read the LLM Eval Agent User Manual](https://k11-software-solutions.github.io/llm-eval-agent-app/)** for installation, your first evaluation, scorecards, and troubleshooting.
 
-**[Compare prompt revisions in GitHub Actions](https://k11-software-solutions.github.io/llm-eval-agent-app/prompt-comparison/)** with a model you choose. Configure OpenAI, Anthropic, or local Ollama per repository. Start with the synthetic example or [request a paid pilot](https://k11softwaresolutions.com/products/llm-eval-agent#paid-pilot).
+**[Compare prompt revisions in GitHub Actions](https://k11-software-solutions.github.io/llm-eval-agent-app/prompt-comparison/)** with a model you choose. Configure OpenAI, Anthropic, or local Ollama per repository. [Run the live Ollama demo](#live-ollama-demo) or [request a paid pilot](https://k11softwaresolutions.com/products/llm-eval-agent#paid-pilot).
 
 > **Automated LLM safety & quality evaluation on every pull request.**  
 > Posts bias, robustness, and confidence scorecards as GitHub Check Runs and PR comments.  
@@ -47,6 +47,22 @@ GitHub Webhook → FastAPI (Railway)
 ---
 
 ## Live Demo
+
+### Live Ollama demo
+
+The demo runs Llama 3 8B through Ollama on a GitHub-hosted runner with cloud inference disabled. It makes six live model calls across three test cases and requires no model API key or local Ollama installation.
+
+The baseline passed **3/3** cases and the candidate passed **2/3**. The advisory scorecard caught the deliberate change from a 30-day return window to 60 days. [View the GitHub scorecard](https://github.com/kavitaj11/llm-eval-demo/pull/6/checks?check_run_id=144289980515) · [View the completed run and evidence](https://github.com/kavitaj11/llm-eval-demo/actions/runs/47116521961)
+
+#### Rerun without a model API key
+
+1. Open the [LLM Eval Agent Ollama pilot workflow](https://github.com/kavitaj11/llm-eval-demo/actions/workflows/llm-pilot.yml) and select **Run workflow**.
+2. Choose `main`, leave the pull request number set to `6`, and select **Run workflow** again.
+3. Open the new Actions run or the **Checks** tab on [draft PR #6](https://github.com/kavitaj11/llm-eval-demo/pull/6) to see the fresh scorecard.
+
+GitHub requires write access to run the workflow in the demo repository. If you have read access, you can run the demo in your own fork. [Fork setup in the user manual](https://k11-software-solutions.github.io/llm-eval-agent-app/prompt-comparison/#rerun-without-a-model-api-key)
+
+### GitHub App check with DistilBERT
 
 | | |
 |---|---|

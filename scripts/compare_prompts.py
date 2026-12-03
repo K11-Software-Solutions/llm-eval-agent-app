@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -14,6 +15,8 @@ MAX_CASES = 50
 MAX_PROMPT_BYTES = 16_000
 MAX_OUTPUT_TOKENS = 512
 RESPONSES_URL = "https://api.openai.com/v1/responses"
+ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+PROVIDER_KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 
 
 class EvaluationError(Exception):
@@ -83,19 +86,9 @@ def score(reply, case):
     return failures
 
 
-def request_response(model, prompt, question, api_key):
-    request = Request(
-        RESPONSES_URL,
-        data=json.dumps({
-            "model": model,
-            "instructions": prompt,
-            "input": question,
-            "max_output_tokens": MAX_OUTPUT_TOKENS,
-            "store": False,
-        }).encode("utf-8"),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
+def post_json(url, body, headers):
+    request = Request(url, data=json.dumps(body).encode("utf-8"),
+                      headers={"Content-Type": "application/json", **headers}, method="POST")
     try:
         with urlopen(request, timeout=60) as response:
             payload = json.load(response)
@@ -103,6 +96,14 @@ def request_response(model, prompt, question, api_key):
         raise EvaluationError(f"Model provider returned HTTP {error.code}.") from error
     except (URLError, TimeoutError, ValueError) as error:
         raise EvaluationError("Model provider did not return a readable response.") from error
+    return payload
+
+
+def request_response(model, prompt, question, api_key):
+    payload = post_json(RESPONSES_URL, {
+        "model": model, "instructions": prompt, "input": question,
+        "max_output_tokens": MAX_OUTPUT_TOKENS, "store": False,
+    }, {"Authorization": f"Bearer {api_key}"})
     if not isinstance(payload, dict) or payload.get("status") != "completed":
         raise EvaluationError("Model response did not complete.")
     outputs = payload.get("output")
@@ -115,6 +116,74 @@ def request_response(model, prompt, question, api_key):
         if isinstance(block, dict) and block.get("type") == "output_text" and isinstance(block.get("text"), str)
     )
     if not text.strip():
+        raise EvaluationError("Model response did not contain evaluable text.")
+    return text
+
+
+def request_anthropic(model, prompt, question, api_key):
+    payload = post_json(ANTHROPIC_URL, {
+        "model": model, "system": prompt, "messages": [{"role": "user", "content": question}],
+        "max_tokens": MAX_OUTPUT_TOKENS,
+    }, {"x-api-key": api_key, "anthropic-version": "2023-06-01"})
+    if not isinstance(payload, dict) or payload.get("stop_reason") not in ("end_turn", "stop_sequence"):
+        raise EvaluationError("Model response did not complete.")
+    content = payload.get("content")
+    if not isinstance(content, list):
+        raise EvaluationError("Model response did not contain evaluable text.")
+    text = " ".join(block["text"] for block in content
+                    if isinstance(block, dict) and block.get("type") == "text"
+                    and isinstance(block.get("text"), str))
+    if not text.strip():
+        raise EvaluationError("Model response did not contain evaluable text.")
+    return text
+
+
+def ollama_json(path, body=None):
+    # A direct loopback connection keeps prompts off proxies and refuses redirects.
+    connection = HTTPConnection("127.0.0.1", 11434, timeout=120)
+    try:
+        if body is None:
+            connection.request("GET", path)
+        else:
+            connection.request("POST", path, json.dumps(body).encode("utf-8"),
+                               {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise EvaluationError(f"Local Ollama returned HTTP {response.status}.")
+        payload = json.load(response)
+        if not isinstance(payload, dict):
+            raise EvaluationError("Local Ollama did not return a JSON object.")
+        return payload
+    except (OSError, HTTPException, ValueError) as error:
+        raise EvaluationError("Could not read local Ollama at 127.0.0.1:11434.") from error
+    finally:
+        connection.close()
+
+
+def local_model_digest(model, installed):
+    tag = model if ":" in model else f"{model}:latest"
+    for entry in installed:
+        if not isinstance(entry, dict) or entry.get("name") != tag:
+            continue
+        if entry.get("remote_model") or entry.get("remote_host"):
+            raise EvaluationError("The selected Ollama model is hosted in the cloud. Choose a downloaded model.")
+        digest = entry.get("digest", "")
+        if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest):
+            return digest
+    raise EvaluationError("The selected Ollama model is not installed locally. Pull it before running the evaluation.")
+
+
+def request_ollama(model, prompt, question):
+    payload = ollama_json("/api/chat", {
+        "model": model, "stream": False,
+        "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": question}],
+        "options": {"num_predict": MAX_OUTPUT_TOKENS, "temperature": 0, "seed": 11},
+    })
+    if payload.get("done") is not True or payload.get("done_reason") == "length":
+        raise EvaluationError("Model response did not complete.")
+    message = payload.get("message")
+    text = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(text, str) or not text.strip():
         raise EvaluationError("Model response did not contain evaluable text.")
     return text
 
@@ -145,9 +214,19 @@ def compare(args, report):
         fixtures = parse_json(load_text(args.fixtures, 350_000, "fixtures"), "Fixtures")
         if not isinstance(fixtures, dict) or set(fixtures) != {case["id"] for case in cases}:
             raise EvaluationError("Fixtures must provide outputs for the full test suite.")
+    elif not args.model:
+        raise EvaluationError("A model is required for a live comparison.")
+    elif args.provider == "ollama":
+        installed = ollama_json("/api/tags").get("models")
+        if not isinstance(installed, list):
+            raise EvaluationError("Could not list models installed in local Ollama.")
+        for side in prompts:
+            report[side]["model_digest"] = local_model_digest(report[side]["model"], installed)
     else:
-        if not args.model or not (api_key := os.environ.get("OPENAI_API_KEY")):
-            raise EvaluationError("A model and OPENAI_API_KEY are required for a live comparison.")
+        key_name = PROVIDER_KEYS[args.provider]
+        api_key = os.environ.get(key_name)
+        if not api_key:
+            raise EvaluationError(f"Set {key_name} to use the selected provider.")
 
     rows = []
     for case in cases:
@@ -159,8 +238,11 @@ def compare(args, report):
                     reply = answers.get(side) if isinstance(answers, dict) else None
                     if not isinstance(reply, str) or not reply.strip():
                         raise EvaluationError("Fixture answer is missing.")
+                elif args.provider == "ollama":
+                    reply = request_ollama(report[side]["model"], prompts[side], case["input"])
                 else:
-                    reply = request_response(report[side]["model"], prompts[side], case["input"], api_key)
+                    adapter = request_response if args.provider == "openai" else request_anthropic
+                    reply = adapter(report[side]["model"], prompts[side], case["input"], api_key)
             except EvaluationError as error:
                 raise EvaluationError(f"{case['id']} ({side}): {error}") from error
             row[side] = {"failed_assertions": score(reply, case)}
@@ -186,6 +268,8 @@ def markdown(report):
     lines = [f"## LLM Eval Agent — {outcome}", ""]
     if report["mode"] == "fixture":
         lines += ["Synthetic fixture evaluation with prewritten replies.", ""]
+    else:
+        lines += [f"Live evaluation · Provider `{report['provider']}`", ""]
     if report["outcome"] == "incomplete":
         return "\n".join([*lines, report["reason"], "", "Re-run after correcting the issue.", ""])
     lines += [
@@ -207,6 +291,8 @@ def markdown(report):
             lines.append(f"- {name.capitalize()} commit `{revision}`")
         if model := report[name]["model"]:
             lines.append(f"- {name.capitalize()} model `{model}`")
+        if model_digest := report[name].get("model_digest"):
+            lines.append(f"- {name.capitalize()} model digest `{model_digest}`")
     return "\n".join(lines) + "\n"
 
 
@@ -216,6 +302,7 @@ def main(argv=None):
     parser.add_argument("--candidate", required=True, type=Path)
     parser.add_argument("--cases", required=True, type=Path)
     parser.add_argument("--fixtures", type=Path)
+    parser.add_argument("--provider", choices=["openai", "anthropic", "ollama"], default="openai")
     parser.add_argument("--model")
     parser.add_argument("--candidate-model")
     parser.add_argument("--base-sha")
@@ -230,8 +317,8 @@ def main(argv=None):
         if revision and not re.fullmatch(r"[0-9a-f]{40}", revision):
             parser.error("Commit revisions must be full lowercase Git SHAs.")
     for model in (args.model, args.candidate_model):
-        if model and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", model):
-            parser.error("Model identifiers must contain only letters, numbers, hyphens, underscores, periods, or colons.")
+        if model and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", model):
+            parser.error("Model identifiers must contain only letters, numbers, hyphens, underscores, periods, slashes, or colons.")
 
     report = {
         "schema_version": 1,
@@ -239,6 +326,8 @@ def main(argv=None):
         "minimum_candidate_pass_rate": args.min_pass_rate,
         "maximum_regressions": 0,
     }
+    if not args.fixtures:
+        report["provider"] = args.provider
     try:
         compare(args, report)
     except EvaluationError as error:

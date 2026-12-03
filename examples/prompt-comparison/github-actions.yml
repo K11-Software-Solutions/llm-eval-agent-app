@@ -13,9 +13,12 @@ permissions: {}
 jobs:
   compare:
     if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LLM_EVAL_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     environment: llm-eval-pilot
+    defaults:
+      run:
+        shell: bash
     permissions:
       contents: read
       pull-requests: read
@@ -64,14 +67,20 @@ jobs:
       - name: Evaluate
         continue-on-error: true
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PROVIDER: ${{ vars.LLM_EVAL_PROVIDER || 'openai' }}
+          OPENAI_API_KEY: ${{ (vars.LLM_EVAL_PROVIDER == '' || vars.LLM_EVAL_PROVIDER == 'openai') && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ vars.LLM_EVAL_PROVIDER == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
           BASE_MODEL: ${{ vars.LLM_EVAL_MODEL }}
           CANDIDATE_MODEL: ${{ vars.LLM_EVAL_CANDIDATE_MODEL }}
           BASE_SHA: ${{ steps.snapshot.outputs.base }}
           HEAD_SHA: ${{ steps.snapshot.outputs.head }}
         run: |
           evidence="$RUNNER_TEMP/llm-eval"
-          python scripts/compare_prompts.py             --baseline "$evidence/baseline.txt" --candidate "$evidence/candidate.txt"             --cases "$evidence/cases.json" --model "$BASE_MODEL"             --candidate-model "$CANDIDATE_MODEL" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"             --output "$evidence/evidence.json" --summary "$evidence/summary.md"
+          python scripts/compare_prompts.py \
+            --baseline "$evidence/baseline.txt" --candidate "$evidence/candidate.txt" \
+            --cases "$evidence/cases.json" --provider "$PROVIDER" --model "$BASE_MODEL" \
+            --candidate-model "$CANDIDATE_MODEL" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" \
+            --output "$evidence/evidence.json" --summary "$evidence/summary.md"
       - name: Publish check for the candidate commit
         env:
           GH_TOKEN: ${{ github.token }}

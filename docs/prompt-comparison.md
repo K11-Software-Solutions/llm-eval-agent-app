@@ -4,6 +4,22 @@ Use the pilot runner to compare a pull request's prompt with the approved baseli
 
 This comparison runs in your GitHub Actions workflow. The installed GitHub App's existing checks use the model and dataset configured on its service. Keep the two check names distinct in your merge policy.
 
+## Live Ollama demo
+
+The demo starts Ollama on a GitHub-hosted runner, downloads Llama 3 8B (`llama3:8b`), and generates six replies across three cases. Ollama cloud inference is disabled. The workflow requires no model account, model API key, or Ollama installation on your computer.
+
+The baseline passed **3 of 3** cases and the candidate passed **2 of 3**. The advisory check caught the deliberate change from a 30-day return window to 60 days. The order look-up and damaged-package cases passed on both revisions.
+
+[View the GitHub scorecard](https://github.com/kavitaj11/llm-eval-demo/pull/6/checks?check_run_id=144289980515) · [View the completed workflow run and redacted evidence](https://github.com/kavitaj11/llm-eval-demo/actions/runs/47116521961)
+
+### Rerun without a model API key
+
+1. Open the [LLM Eval Agent Ollama pilot workflow](https://github.com/kavitaj11/llm-eval-demo/actions/workflows/llm-pilot.yml) and select **Run workflow**.
+2. Choose branch `main`, leave the pull request number set to `6`, and select **Run workflow** again.
+3. Open the new Actions run for the summary and evidence, or open **Checks** on [draft PR #6](https://github.com/kavitaj11/llm-eval-demo/pull/6). The workflow fetches the current baseline and candidate and generates fresh replies on each run.
+
+GitHub requires write access to run the workflow in the demo repository. To run it in your own fork, enable Actions in the fork, create a branch from its `main`, and change `30 days` to `60 days` in `pilot/support-policy.md`. Open a pull request from that branch into `main` **in your fork**. Run the workflow in the fork and enter the number of your pull request. [GitHub manual workflow instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+
 ## Run the synthetic example
 
 Run the command below from the root of the app repository with Python 3.11 or later.

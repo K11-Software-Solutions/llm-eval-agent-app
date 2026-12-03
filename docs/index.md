@@ -9,6 +9,7 @@ LLM Eval Agent is an open-source GitHub App for running model evaluations during
 | Learn what starts a run and what the app evaluates | [How the app works](workflow.md) |
 | Install the app and see a result in GitHub | [Install the GitHub App](install.md) and [Run your first evaluation](first-run.md) |
 | Interpret a result and decide how to use it | [Read the scorecard](scorecards.md) and [Use the check in merge policy](merge-policy.md) |
+| See a live scorecard and rerun the demo without a model API key | [Live Ollama demo](prompt-comparison.md#live-ollama-demo) |
 | Compare the baseline and proposed prompt in GitHub Actions | [Compare prompt revisions in GitHub](prompt-comparison.md) |
 | Control the model, dataset, and thresholds | [Configure models and test data](configuration.md) and [Run locally or self-host](operations.md) |
 | Diagnose a missing or failed check | [Troubleshoot a run](troubleshooting.md) |

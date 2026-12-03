@@ -11,7 +11,7 @@
 
 **[Read the LLM Eval Agent User Manual](https://k11-software-solutions.github.io/llm-eval-agent-app/)** for installation, your first evaluation, scorecards, and troubleshooting.
 
-**[Compare prompt revisions in GitHub Actions](https://k11-software-solutions.github.io/llm-eval-agent-app/prompt-comparison/)** using a customer-owned CI runner. Start with a synthetic example or [request a paid pilot](https://k11softwaresolutions.com/products/llm-eval-agent#paid-pilot).
+**[Compare prompt revisions in GitHub Actions](https://k11-software-solutions.github.io/llm-eval-agent-app/prompt-comparison/)** with a model you choose. Configure OpenAI, Anthropic, or local Ollama per repository. Start with the synthetic example or [request a paid pilot](https://k11softwaresolutions.com/products/llm-eval-agent#paid-pilot).
 
 > **Automated LLM safety & quality evaluation on every pull request.**  
 > Posts bias, robustness, and confidence scorecards as GitHub Check Runs and PR comments.  

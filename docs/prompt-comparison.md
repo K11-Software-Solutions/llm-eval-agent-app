@@ -19,10 +19,28 @@ The fictional support assistant's baseline says eligible returns are allowed wit
 1. Copy `scripts/compare_prompts.py` to the test repository's protected default branch.
 2. Put the approved text prompt at `prompts/support.txt` and the labeled cases at `eval/cases.json` on that branch. Use the [fictional example files](https://github.com/K11-Software-Solutions/llm-eval-agent-app/tree/master/examples/prompt-comparison) to check the format. Update the two file paths in the workflow if your repository uses different locations.
 3. Copy `examples/prompt-comparison/github-actions.yml` into the test repository as `.github/workflows/llm-prompt-comparison.yml`. Protect the `llm-eval-pilot` environment so it can deploy only from the trusted default branch. Use environment reviewers if your GitHub plan supports them.
-4. Put the provider key in the environment's `OPENAI_API_KEY` secret. Set `LLM_EVAL_MODEL` as a variable to the approved OpenAI model ID. A pinned model ID helps you reproduce comparisons. Optionally set `LLM_EVAL_CANDIDATE_MODEL` to compare a model change as well.
+4. In **Settings → Environments → llm-eval-pilot**, set the `LLM_EVAL_PROVIDER` and `LLM_EVAL_MODEL` variables and add the matching secret if needed. Optionally set `LLM_EVAL_CANDIDATE_MODEL` to compare two models from the same provider. Use a pinned model ID when your provider offers one.
 5. Open a same-repository PR that changes the prompt. In **Actions**, choose **LLM Eval Agent prompt comparison**, click **Run workflow** from the default branch, and enter the pull request number. Open the resulting check on the PR's tested commit. Run the comparison again after a push or baseline change.
 
-The workflow uses its trusted checkout to run the evaluator. It fetches the baseline prompt and case suite at the base SHA, and the candidate prompt at the head SHA. The candidate file is provided to the model as text. Approve the comparison only for prompts and cases whose contents your team is authorized to send to its model provider. [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use) · [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
+| `LLM_EVAL_PROVIDER` | `LLM_EVAL_MODEL` | Environment secret |
+| --- | --- | --- |
+| `openai` (default) | A Responses API model ID approved for your project | `OPENAI_API_KEY` |
+| `anthropic` | A Claude Messages API model ID approved for your workspace | `ANTHROPIC_API_KEY` |
+| `ollama` | A locally downloaded chat model tag such as `llama3:latest` | None |
+
+The workflow uses its trusted checkout to run the evaluator. It fetches the baseline prompt and case suite at the base SHA, and the candidate prompt at the head SHA. The candidate file is provided to the model as text. Approve the comparison only for prompts and cases whose contents your team is authorized to send to its model provider. [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use) · [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Claude Messages API](https://platform.claude.com/docs/en/api/messages/create)
+
+### Use a local model
+
+Start Ollama on the machine running the evaluation, with its HTTP API bound to `127.0.0.1:11434`. Download your chosen chat model first, for example with `ollama pull llama3:latest`. The runner checks for local weights before sending prompts and records the installed model digest. You can enable Ollama's local-only mode with `OLLAMA_NO_CLOUD=1` before starting the server. [Ollama local setup](https://docs.ollama.com/faq)
+
+Run locally from the root of the app repository with the two example prompt files and three test cases.
+
+~~~sh
+python scripts/compare_prompts.py --baseline examples/prompt-comparison/baseline.txt --candidate examples/prompt-comparison/candidate.txt --cases examples/prompt-comparison/cases.json --provider ollama --model llama3:latest --output evidence.json --summary summary.md
+~~~
+
+To run Ollama within the GitHub scorecard workflow, make it available on the same trusted Actions runner. For a private repository with a self-hosted Linux runner, set the repository-level Actions variable `LLM_EVAL_RUNNER` to that runner's dedicated label. The machine needs GitHub CLI, Bash, jq, and support for the Python setup action. A GitHub-hosted runner is a separate machine with its own loopback interface. [GitHub runner selection](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
 ## Read the check
 
@@ -34,7 +52,7 @@ Cases use deterministic, case-insensitive phrase checks after whitespace normali
 | Policy failed | Inspect the regressed case IDs and the reported assertion type. Fix the prompt or model configuration and rerun. |
 | Evaluation incomplete | Resolve the input or provider error and rerun before relying on the result. |
 
-The check is advisory by default. It publishes the case IDs, counts, failure types, commits, model IDs, and suite fingerprint. The runner does not write prompts, case inputs, or raw replies to the report. The workflow stores redacted JSON and Markdown evidence with the run. Start with approved redacted or synthetic data. Keep case IDs free of personal or confidential information.
+The check is advisory by default. It publishes the case IDs, counts, failure types, commits, provider, model IDs, suite fingerprint, and local model digests when available. The runner does not write prompts, case inputs, or raw replies to the report. The workflow stores redacted JSON and Markdown evidence with the run. Start with approved redacted or synthetic data. Keep case IDs free of personal or confidential information.
 
 The default policy requires zero regressions and all candidate cases to pass. Adjust `--min-pass-rate` in the trusted workflow only after agreeing on the policy with your reviewers. For a required check, set the trusted repository or environment variable `LLM_EVAL_ENFORCE` to `true`, run the workflow successfully, then select **LLM Eval Agent / Prompt comparison** in your branch rules. Keep the advisory check outside required checks. Dispatch a run for every new PR commit on a branch that requires it.
 

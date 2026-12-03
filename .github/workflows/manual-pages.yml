@@ -1,3 +1,4 @@
+# Publishes the manual at https://k11-software-solutions.github.io/llm-eval-agent-app/.
 name: Publish the user manual
 
 on:
